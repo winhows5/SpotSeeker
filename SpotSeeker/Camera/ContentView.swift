@@ -8,9 +8,16 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import CoreLocation
 
 struct ContentView: View {
+    @StateObject private var router = AppRouter()
+    private let locationProvider = LocationProvider.shared
+    // @State, not @StateObject: the page must not re-render on every drag frame
+    @State private var carousel = CarouselController()
     @State private var capturedImage: UIImage?
+    // Where the photo was taken, read at shutter press; nil if no recent fix
+    @State private var capturedLocation: CLLocation?
     @State private var overlayImage: UIImage?
     @State private var isImagePickerPresented = false
     @State private var takePicture = false
@@ -30,28 +37,62 @@ struct ContentView: View {
         return selectedTemplate?.assetName ?? "Select Template"
     }
 
+    // Opens the current overlay's series on top of the series list, so going back
+    // from the album lands on the list. A picked photo belongs to no series.
+    // All bundled templates belong to the one DemoSeries for now.
+    private func openOverlaySeries() {
+        router.path = overlayImage == nil ? [.seriesList, .series] : [.seriesList]
+    }
+
     // Reference image to line the shot up against: a picked photo wins over the template
+    private var referenceImage: UIImage? {
+        if let overlayImage = overlayImage { return overlayImage }
+        return selectedTemplate.flatMap { TemplateImageCache.full(named: $0.assetName) }
+    }
+
     @ViewBuilder
     private var referenceOverlay: some View {
-        if let overlayImage = overlayImage {
-            Image(uiImage: overlayImage)
+        if let image = referenceImage {
+            Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
-                .opacity(0.5)
-        } else if let item = selectedTemplate {
-            RasterOverlayView(assetName: item.assetName)
                 .opacity(0.5)
         }
     }
 
+    // Largest rect with the reference's aspect ratio that fits the screen, centered.
+    // The overlay is drawn in it and the saved photo is cropped to it, so the result
+    // has exactly the reference's framing.
+    private func captureFrame(in size: CGSize) -> CGRect? {
+        guard let image = referenceImage,
+              image.size.width > 0, image.size.height > 0,
+              size.width > 0, size.height > 0 else { return nil }
+        let aspect = image.size.width / image.size.height
+        let width = min(size.width, size.height * aspect)
+        let height = width / aspect
+        return CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
+    }
+
     var body: some View {
-        NavigationStack {
-            if let capturedImage = capturedImage {
-                reviewScreen(capturedImage)
-            } else {
-                cameraScreen
+        NavigationStack(path: $router.path) {
+            Group {
+                if let capturedImage = capturedImage {
+                    reviewScreen(capturedImage)
+                } else {
+                    cameraScreen
+                }
+            }
+            .navigationDestination(for: AppRoute.self) { route in
+                switch route {
+                case .feeds: FeedsView()
+                case .account: ProfileView()
+                case .seriesList: ImageSeriesView()
+                case .series: SeriesAlbumView.demo(templates)
+                case .userSeries(let id): UserSeriesAlbumView(id: id)
+                }
             }
         }
+        .environmentObject(router)
         .alert("Save Status", isPresented: $showingSaveAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -59,6 +100,10 @@ struct ContentView: View {
         }
         .onAppear {
             TemplateStorage.persistBundledTemplates()
+            carousel.configure(itemCount: templates.count) { index in
+                selectedTemplateId = templates[index].id
+                overlayImage = nil
+            }
         }
     }
 
@@ -80,14 +125,19 @@ struct ContentView: View {
                 }
             }
 
+            Label(capturedLocation.map(Self.formatCoordinate) ?? "No location", systemImage: capturedLocation == nil ? "location.slash" : "location.fill")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.white.opacity(0.8))
+
             HStack {
                 Button("Take Another Photo") {
                     self.capturedImage = nil
+                    capturedLocation = nil
                 }
                 .padding()
 
                 Button("Save Photo") {
-                    ImageSaver().save(image: capturedImage) { result in
+                    PhotoLibrarySaver.save(capturedImage, location: capturedLocation) { result in
                         switch result {
                         case .success:
                             saveMessage = "Photo saved!"
@@ -104,15 +154,37 @@ struct ContentView: View {
 
     private var cameraScreen: some View {
         ZStack {
-            CameraView(capturedImage: $capturedImage, takePicture: $takePicture, useFrontCamera: $useFrontCamera, isFlashDisabled: $isFlashDisabled)
+            // Preview, frame mask and overlay share one full-screen coordinate space,
+            // which is also the camera view's, so the crop rect maps 1:1
+            GeometryReader { geo in
+                let frame = captureFrame(in: geo.size)
+                ZStack {
+                    CameraView(capturedImage: $capturedImage, takePicture: $takePicture, useFrontCamera: $useFrontCamera, isFlashDisabled: $isFlashDisabled, cropRect: frame)
+
+                    if let frame = frame, let image = referenceImage {
+                        CaptureFrameMask(frame: frame)
+
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: frame.width, height: frame.height)
+                            .clipped()
+                            .opacity(0.5)
+                            .position(x: frame.midX, y: frame.midY)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .ignoresSafeArea()
+
+            // Swiping anywhere on the camera screen moves the template carousel
+            CarouselDragArea(controller: carousel)
                 .ignoresSafeArea()
 
-            referenceOverlay
-
-            // Top controls: discover feed (left), flash toggle (center), profile (right)
+            // Top controls: discover feed (left), flash toggle (center), account (right)
             VStack {
                 HStack {
-                    NavigationLink(destination: FeedsView()) {
+                    NavigationLink(value: AppRoute.feeds) {
                         TopBarIcon(systemName: "magnifyingglass")
                     }
                     Spacer()
@@ -122,8 +194,8 @@ struct ContentView: View {
                         TopBarIcon(systemName: isFlashDisabled ? "bolt.slash" : "bolt")
                     }
                     Spacer()
-                    NavigationLink(destination: ProfileView()) {
-                        TopBarIcon(systemName: "gearshape")
+                    NavigationLink(value: AppRoute.account) {
+                        TopBarIcon(systemName: "person.fill")
                     }
                 }
                 .padding(.top, 28)
@@ -138,14 +210,14 @@ struct ContentView: View {
                 // Strip and shutter share the same center line, so the selected
                 // carousel item sits hidden behind the shutter and they read as one control
                 ZStack {
-                    TemplateStrip(items: templates, selectedId: selectedTemplateId) { item in
-                        selectedTemplateId = item.id
-                        overlayImage = nil
-                    }
+                    TemplateStrip(items: templates, controller: carousel)
                     .frame(height: 60)
                     .frame(maxWidth: .infinity)
 
-                    ShutterButton(action: { takePicture = true }, assetName: selectedTemplate?.assetName)
+                    ShutterButton(action: {
+                        capturedLocation = locationProvider.currentLocation
+                        takePicture = true
+                    }, assetName: selectedTemplate?.assetName)
                 }
                 .offset(y: -20)
                 .padding(.horizontal, 16)
@@ -158,35 +230,43 @@ struct ContentView: View {
                         BottomBarIcon(systemName: "photo.on.rectangle.angled", highlighted: overlayImage != nil)
                     }
 
-                    NavigationLink(destination: ImageSeriesView()) {
-                        BottomBarIcon(systemName: "square.grid.2x2")
-                    }
-                    .padding(.leading, 8)
-
                     Spacer()
 
-                    // Shows the active reference; tapping clears a custom photo
-                    Button {
-                        overlayImage = nil
-                    } label: {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color.black.opacity(0.45))
-                                .frame(height: 44)
-                            HStack(spacing: 6) {
-                                Text(overlayLabel)
-                                    .foregroundColor(.white)
-                                    .font(.system(size: 16, weight: .medium))
-                                if overlayImage != nil {
-                                    Image(systemName: "xmark.circle.fill")
+                    // Shows the active reference and opens its image series
+                    ZStack(alignment: .trailing) {
+                        Button(action: openOverlaySeries) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .fill(Color.black.opacity(0.45))
+                                    .frame(height: 48)
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.grid.2x2")
+                                        .font(.system(size: 13))
                                         .foregroundColor(.white.opacity(0.8))
-                                        .font(.system(size: 14))
+                                    Text(overlayLabel)
+                                        .foregroundColor(.white)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .lineLimit(1)
                                 }
+                                // Leave room for the clear button on a custom photo
+                                .padding(.leading, 16)
+                                .padding(.trailing, overlayImage != nil ? 40 : 16)
                             }
-                            .padding(.horizontal, 16)
+                        }
+
+                        // A picked photo belongs to no series, so it gets its own clear button
+                        if overlayImage != nil {
+                            Button {
+                                overlayImage = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundColor(.white.opacity(0.8))
+                                    .frame(width: 44, height: 48)
+                            }
                         }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: 180)
 
                     Spacer()
 
@@ -202,6 +282,13 @@ struct ContentView: View {
         .sheet(isPresented: $isImagePickerPresented) {
             PhotoPicker(selectedImage: $overlayImage)
         }
+        // Track location only while the camera is showing
+        .onAppear { locationProvider.start() }
+        .onDisappear { locationProvider.stop() }
+    }
+
+    static func formatCoordinate(_ location: CLLocation) -> String {
+        String(format: "%.5f, %.5f", location.coordinate.latitude, location.coordinate.longitude)
     }
 }
 
@@ -240,19 +327,35 @@ enum TemplateStorage {
     }
 }
 
-class ImageSaver: NSObject {
-    private var completionHandler: ((Result<Void, Error>) -> Void)?
+// Saves through the Photos framework rather than UIImageWriteToSavedPhotosAlbum,
+// because only an asset creation request can attach a location to the photo
+enum PhotoLibrarySaver {
+    enum SaveError: LocalizedError {
+        case notAuthorized
+        case failed
 
-    func save(image: UIImage, completionHandler: @escaping (Result<Void, Error>) -> Void) {
-        self.completionHandler = completionHandler
-        UIImageWriteToSavedPhotosAlbum(image, self, #selector(saveCompleted), nil)
+        var errorDescription: String? {
+            switch self {
+            case .notAuthorized: return "SpotSeeker can't add to your photo library. Allow it in Settings > Privacy > Photos."
+            case .failed: return "The photo couldn't be saved."
+            }
+        }
     }
 
-    @objc func saveCompleted(_ image: UIImage, didFinishSavingWithError error: Error?, contextInfo: UnsafeRawPointer) {
-        if let error = error {
-            completionHandler?(.failure(error))
-        } else {
-            completionHandler?(.success(()))
+    static func save(_ image: UIImage, location: CLLocation?, completion: @escaping (Result<Void, Error>) -> Void) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { completion(.failure(SaveError.notAuthorized)) }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                request.location = location
+            }) { success, error in
+                DispatchQueue.main.async {
+                    completion(success ? .success(()) : .failure(error ?? SaveError.failed))
+                }
+            }
         }
     }
 }
@@ -296,6 +399,28 @@ struct PhotoPicker: UIViewControllerRepresentable {
     }
 }
 
+// Darkens everything outside the capture frame and outlines the frame,
+// marking which part of the preview ends up in the saved photo
+struct CaptureFrameMask: View {
+    let frame: CGRect
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: geo.size))
+                path.addRect(frame)
+            }
+            .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
+
+            Rectangle()
+                .stroke(Color.white.opacity(0.7), lineWidth: 1)
+                .frame(width: frame.width, height: frame.height)
+                .position(x: frame.midX, y: frame.midY)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct TopBarIcon: View {
     let systemName: String
 
@@ -317,10 +442,11 @@ struct BottomBarIcon: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 12)
                 .fill(highlighted ? Color.white.opacity(0.35) : Color.black.opacity(0.45))
-                .frame(width: 36, height: 36)
+                .frame(width: 52, height: 52)
             Image(systemName: systemName)
+                .font(.system(size: 24, weight: .medium))
                 .foregroundColor(.white)
         }
     }

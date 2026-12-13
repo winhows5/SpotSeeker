@@ -29,7 +29,7 @@ enum TemplateImageCache {
         image(named: assetName, maxDimension: 240, keyPrefix: "thumb")
     }
 
-    // Full-size version for the fullscreen alignment overlay
+    // Full-size version for the alignment overlay and feed covers
     static func full(named assetName: String) -> UIImage? {
         image(named: assetName, maxDimension: nil, keyPrefix: "full")
     }
@@ -37,7 +37,7 @@ enum TemplateImageCache {
     private static func image(named assetName: String, maxDimension: CGFloat?, keyPrefix: String) -> UIImage? {
         let key = "\(keyPrefix):\(assetName)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard let url = resolveURL(for: assetName),
+        guard let url = fileURL(for: assetName),
               let data = try? Data(contentsOf: url),
               var image = UIImage(data: data) else { return nil }
         if let maxDimension = maxDimension {
@@ -47,7 +47,8 @@ enum TemplateImageCache {
         return image
     }
 
-    private static func resolveURL(for assetName: String) -> URL? {
+    // The image file on disk: the Application Support copy, else the bundled one
+    static func fileURL(for assetName: String) -> URL? {
         let fm = FileManager.default
         if let appSupportURL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             for ext in ["jpg", "jpeg", "png", "heic"] {
@@ -73,20 +74,6 @@ enum TemplateImageCache {
     }
 }
 
-struct RasterOverlayView: View {
-    let assetName: String
-
-    var body: some View {
-        if let img = TemplateImageCache.full(named: assetName) {
-            Image(uiImage: img)
-                .resizable()
-                .scaledToFit()
-        } else {
-            Color.clear
-        }
-    }
-}
-
 struct RasterTemplateView: View {
     let assetName: String
 
@@ -101,153 +88,134 @@ struct RasterTemplateView: View {
     }
 }
 
-// One carousel circle. Reads its own position every frame while the strip
-// scrolls and derives scale/spread/opacity locally, so the visuals track the
-// finger directly instead of waiting for a preference -> state -> re-render
-// round-trip (which lags and drops intermediate frames on fast flicks).
-private struct StripItem: View {
-    let assetName: String
-    let containerCenter: CGFloat
-    let halfWidth: CGFloat
-    let spreadFactor: CGFloat
+// Drives the template carousel. The strip draws from `position` (the fractional
+// index under the shutter) and a drag area anywhere on the camera screen moves it,
+// so swiping is not limited to the thin strip itself.
+//
+// Owned with @State by the camera page, which therefore does not observe it: drag
+// updates re-render only the strip, not the whole camera page.
+final class CarouselController: ObservableObject {
+    // Distance between neighbouring items, in points
+    static let step: CGFloat = 80
 
-    var body: some View {
-        GeometryReader { gp in
-            let centerX = gp.frame(in: .global).midX
-            let signedNorm = max(min((centerX - containerCenter) / halfWidth, 1), -1)
-            let normalized = abs(signedNorm)
-            let scale = 1.0 - 0.5 * normalized
-            let spread = signedNorm * (1 - normalized) * spreadFactor
-            // Fade out approaching the center so the item vanishes behind the
-            // shutter instead of peeking around it: invisible at dead center,
-            // fully opaque beyond a quarter of the half-width
-            let itemOpacity = min(normalized / 0.25, 1)
-            RasterTemplateView(assetName: assetName)
-                .scaledToFill()
-                .frame(width: 52, height: 52)
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .stroke(Color.white.opacity(0.9), lineWidth: 1)
-                )
-                .scaleEffect(scale)
-                .offset(x: spread)
-                .opacity(itemOpacity)
-                .frame(width: gp.size.width, height: gp.size.height)
+    @Published private(set) var position: CGFloat = 0
+
+    private(set) var selectedIndex: Int?
+    private var itemCount = 0
+    private var onIndexChange: ((Int) -> Void)?
+    private var dragStart: CGFloat = 0
+    private var isHorizontalDrag: Bool?
+
+    func configure(itemCount: Int, onIndexChange: @escaping (Int) -> Void) {
+        self.itemCount = itemCount
+        self.onIndexChange = onIndexChange
+        if selectedIndex == nil, itemCount > 0 {
+            select(0, animated: false)
         }
-        .frame(width: 52, height: 60)
-        .allowsHitTesting(false)
+    }
+
+    func select(_ index: Int, animated: Bool) {
+        guard itemCount > 0 else { return }
+        let index = min(max(index, 0), itemCount - 1)
+        report(index)
+        if animated {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                position = CGFloat(index)
+            }
+        } else {
+            position = CGFloat(index)
+        }
+    }
+
+    func dragChanged(_ value: DragGesture.Value) {
+        guard itemCount > 0 else { return }
+        if isHorizontalDrag == nil {
+            // Lock the axis on the first movement so vertical drags don't nudge the strip
+            isHorizontalDrag = abs(value.translation.width) >= abs(value.translation.height)
+            dragStart = CGFloat(selectedIndex ?? 0)
+        }
+        guard isHorizontalDrag == true else { return }
+        position = rubberBanded(dragStart - value.translation.width / Self.step)
+        // Update the selection live so the shutter thumbnail follows the finger
+        report(min(max(Int(position.rounded()), 0), itemCount - 1))
+    }
+
+    func dragEnded(_ value: DragGesture.Value) {
+        defer { isHorizontalDrag = nil }
+        guard isHorizontalDrag == true else { return }
+        // Use the predicted end so a flick carries on past several items
+        let projected = dragStart - value.predictedEndTranslation.width / Self.step
+        select(Int(projected.rounded()), animated: true)
+    }
+
+    private func report(_ index: Int) {
+        guard index != selectedIndex else { return }
+        selectedIndex = index
+        onIndexChange?(index)
+    }
+
+    // Past either end the strip follows the finger at a third of the speed
+    private func rubberBanded(_ raw: CGFloat) -> CGFloat {
+        let last = CGFloat(itemCount - 1)
+        if raw < 0 { return raw / 3 }
+        if raw > last { return last + (raw - last) / 3 }
+        return raw
     }
 }
 
-struct TemplateStrip: View {
-    let items: [TemplateItem]
-    let selectedId: Int?
-    let onSelect: (TemplateItem) -> Void
-
-    struct CenterPrefKey: PreferenceKey {
-        static var defaultValue: [String: CGFloat] = [:]
-        static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-            value.merge(nextValue(), uniquingKeysWith: { $1 })
-        }
-    }
-    @State private var centers: [String: CGFloat] = [:]
-    @GestureState private var isDragging = false
-    @State private var lastSnappedKey: String? = nil
-    @State private var pendingSnap: DispatchWorkItem? = nil
-
-    // Snap only after scrolling has settled: snapping mid-gesture issues animated
-    // scrolls that fight the user's drag and the natural deceleration.
-    private func scheduleSnap(to key: String, proxy: ScrollViewProxy) {
-        pendingSnap?.cancel()
-        let work = DispatchWorkItem {
-            guard !isDragging else { return }
-            withAnimation(.easeInOut) {
-                proxy.scrollTo(key, anchor: .center)
-            }
-        }
-        pendingSnap = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
-    }
+// Full-size transparent layer that turns horizontal drags into carousel movement
+struct CarouselDragArea: View {
+    let controller: CarouselController
 
     var body: some View {
-        ScrollViewReader { proxy in
-            GeometryReader { containerGeo in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    let visibleCount = 5
-                    let itemDiameter: CGFloat = 52
-                    let spacingReference: CGFloat = 12
-                    // The centered shutter (80pt) is wider than a strip item (52pt), so an
-                    // evenly spaced strip looks crowded around it. Push items outward from
-                    // the center: no push for the selected item (hidden behind the shutter)
-                    // and at the edges, strongest for the shutter's direct neighbors.
-                    let spreadFactor: CGFloat = 100
-                    let availableWidth = containerGeo.size.width - 2 * spacingReference
-                    let computedSpacing = max((availableWidth - CGFloat(visibleCount) * itemDiameter) / CGFloat(visibleCount - 1), 0)
-                    // Half-width end insets let the first/last item scroll to the center
-                    // (behind the shutter); the empty space beyond them marks the end of the strip.
-                    let endInset = max(containerGeo.size.width / 2 - itemDiameter / 2, 0)
-                    HStack(spacing: computedSpacing) {
-                        ForEach(items) { item in
-                            let key = "\(item.id)"
-                            StripItem(
-                                assetName: item.assetName,
-                                containerCenter: containerGeo.frame(in: .global).midX,
-                                halfWidth: max(containerGeo.size.width / 2, 1),
-                                spreadFactor: spreadFactor
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { controller.dragChanged($0) }
+                    .onEnded { controller.dragEnded($0) }
+            )
+    }
+}
+
+// The circles of the template carousel. Purely visual: drags are handled by
+// CarouselDragArea, so touches pass through to it.
+struct TemplateStrip: View {
+    let items: [TemplateItem]
+    @ObservedObject var controller: CarouselController
+
+    // The centered shutter (80pt) is wider than an item (52pt), so items are pushed
+    // outward: no push at the center (hidden behind the shutter) or at the edges,
+    // strongest for the shutter's direct neighbours.
+    private let spreadFactor: CGFloat = 100
+
+    var body: some View {
+        GeometryReader { geo in
+            let centerX = geo.size.width / 2
+            let halfWidth = max(centerX, 1)
+            ZStack {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    let distance = (CGFloat(index) - controller.position) * CarouselController.step
+                    if abs(distance) < halfWidth + CarouselController.step {
+                        let signedNorm = max(min(distance / halfWidth, 1), -1)
+                        let normalized = abs(signedNorm)
+                        RasterTemplateView(assetName: item.assetName)
+                            .scaledToFill()
+                            .frame(width: 52, height: 52)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
+                            .scaleEffect(1.0 - 0.5 * normalized)
+                            // Invisible at dead center so it vanishes behind the shutter,
+                            // fully opaque beyond a quarter of the half-width
+                            .opacity(min(normalized / 0.25, 1))
+                            .position(
+                                x: centerX + distance + signedNorm * (1 - normalized) * spreadFactor,
+                                y: geo.size.height / 2
                             )
-                            .background(GeometryReader { gp in
-                                Color.clear.preference(key: CenterPrefKey.self, value: [key: gp.frame(in: .global).midX])
-                            })
-                            .id(key)
-                        }
-                    }
-                    .padding(.horizontal, endInset)
-                }
-                .onPreferenceChange(CenterPrefKey.self) { newCenters in
-                    centers = newCenters
-                    let containerCenter = containerGeo.frame(in: .global).midX
-                    guard let nearest = centers.min(by: { abs($0.value - containerCenter) < abs($1.value - containerCenter) }) else { return }
-                    // Update the selection live so the shutter thumbnail follows the scroll
-                    if lastSnappedKey != nearest.key {
-                        lastSnappedKey = nearest.key
-                        if let id = Int(nearest.key), let item = items.first(where: { $0.id == id }) {
-                            onSelect(item)
-                        }
-                    }
-                    scheduleSnap(to: nearest.key, proxy: proxy)
-                }
-                .simultaneousGesture(
-                    DragGesture()
-                        .updating($isDragging) { _, state, _ in state = true }
-                        .onEnded { _ in
-                            let containerCenter = containerGeo.frame(in: .global).midX
-                            if let nearest = centers.min(by: { abs($0.value - containerCenter) < abs($1.value - containerCenter) }) {
-                                scheduleSnap(to: nearest.key, proxy: proxy)
-                            }
-                        }
-                )
-                .onAppear {
-                    if let id = selectedId ?? items.first?.id {
-                        let targetId = "\(id)"
-                        lastSnappedKey = targetId
-                        DispatchQueue.main.async {
-                            proxy.scrollTo(targetId, anchor: .center)
-                        }
-                    }
-                }
-                // Only react to selections made outside the strip; the strip's own
-                // onSelect echoes back here mid-scroll and must not trigger a scroll
-                .onChange(of: selectedId) { id in
-                    guard let id = id else { return }
-                    let targetId = "\(id)"
-                    guard targetId != lastSnappedKey else { return }
-                    lastSnappedKey = targetId
-                    withAnimation(.easeInOut) {
-                        proxy.scrollTo(targetId, anchor: .center)
                     }
                 }
             }
         }
+        .allowsHitTesting(false)
     }
 }

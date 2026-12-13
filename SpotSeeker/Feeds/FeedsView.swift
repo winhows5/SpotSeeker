@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreLocation
 
 struct FeedItem: Identifiable {
     let id = UUID()
@@ -10,6 +11,8 @@ struct FeedItem: Identifiable {
     let date: Date
     let tags: [String]
     let location: String
+    // Fake spot of the post; distance to you is measured from here
+    var coordinate: CLLocationCoordinate2D? = nil
 }
 
 // Loads its data in onAppear, not init: the camera page constructs this view as a
@@ -76,6 +79,12 @@ struct FeedsView: View {
                                         Text(item.author)
                                             .foregroundColor(.white.opacity(0.7))
                                             .font(.system(size: 14, weight: .semibold))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        if let distance = distanceText(to: item.coordinate) {
+                                            Label(distance, systemImage: "location.fill")
+                                                .labelStyle(DistanceLabelStyle())
+                                        }
                                     }
                                     Text(item.text)
                                         .foregroundColor(.white.opacity(0.95))
@@ -90,20 +99,46 @@ struct FeedsView: View {
             }
         }
         .navigationTitle("发现")
+        // Navigation happens through the bottom bar instead
+        .navigationBarBackButtonHidden(true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MainTabBar(current: .feeds)
+        }
         .sheet(isPresented: $showSearch) {
             SearchSheet(query: $searchQuery, onClose: { showSearch = false })
         }
         .onAppear {
             // Reload on every appearance so posts published or deleted elsewhere show up
-            items = FeedsView.buildFeed()
+            origin = LocationProvider.shared.lastKnownLocation ?? FeedsView.fallbackOrigin
+            items = FeedsView.buildFeed(around: origin)
         }
     }
 
-    static func buildFeed() -> [FeedItem] {
+    // Where distances are measured from: your last known position, else a default spot
+    @State private var origin = FeedsView.fallbackOrigin
+    static let fallbackOrigin = CLLocation(latitude: 39.9087, longitude: 116.3975)
+
+    private func distanceText(to coordinate: CLLocationCoordinate2D?) -> String? {
+        guard let coordinate = coordinate else { return nil }
+        let meters = origin.distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+        return meters < 1000
+            ? "\(Int((meters / 10).rounded()) * 10) m"
+            : String(format: "%.1f km", meters / 1000)
+    }
+
+    // Fake spot `east`/`north` kilometres from the origin
+    static func offset(_ origin: CLLocation, east: Double, north: Double) -> CLLocationCoordinate2D {
+        let lat = origin.coordinate.latitude + north / 111.32
+        let lon = origin.coordinate.longitude + east / (111.32 * cos(origin.coordinate.latitude * .pi / 180))
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    // Demo posts get fake spots placed around `origin`, so they read as nearby
+    static func buildFeed(around origin: CLLocation) -> [FeedItem] {
         var out: [FeedItem] = []
         let meUser = UsersStore.currentUser()
         let me = PostsStore.loadPosts().map { p in
-            FeedItem(author: meUser.nickname, avatarSymbol: meUser.avatarSymbol, text: p.text, images: p.images, date: p.date, tags: inferTags(text: p.text), location: p.location)
+            FeedItem(author: meUser.nickname, avatarSymbol: meUser.avatarSymbol, text: p.text, images: p.images, date: p.date, tags: inferTags(text: p.text), location: p.location, coordinate: offset(origin, east: 0.3, north: 0.4))
         }
         out.append(contentsOf: me)
         let imgs = demoImages(limit: 9)
@@ -112,14 +147,14 @@ struct FeedsView: View {
         let a3 = Array(imgs.dropFirst(6).prefix(3))
         let others = UsersStore.loadUsers().filter { $0.id != UsersStore.currentUserId() }
         if let li = others.first(where: { $0.id == "u_li" }) {
-            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "北京周末随拍", images: a1, date: Date().addingTimeInterval(-7200), tags: ["nearby"], location: "北京"))
-            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "美食记录", images: a2, date: Date().addingTimeInterval(-10800), tags: [], location: "北京"))
-            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "夜景", images: a3, date: Date().addingTimeInterval(-14400), tags: ["nearby"], location: "北京"))
+            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "北京周末随拍", images: a1, date: Date().addingTimeInterval(-7200), tags: ["nearby"], location: "北京", coordinate: offset(origin, east: 1.9, north: 2.5)))
+            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "美食记录", images: a2, date: Date().addingTimeInterval(-10800), tags: [], location: "北京", coordinate: offset(origin, east: -4.2, north: 6.8)))
+            out.append(FeedItem(author: li.nickname, avatarSymbol: li.avatarSymbol, text: "夜景", images: a3, date: Date().addingTimeInterval(-14400), tags: ["nearby"], location: "北京", coordinate: offset(origin, east: 0.5, north: -0.6)))
         }
         if let zhao = others.first(where: { $0.id == "u_zhao" }) {
-            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "旅行图集", images: a1, date: Date().addingTimeInterval(-3600), tags: ["travel"], location: "上海"))
-            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "模板试拍", images: a2, date: Date().addingTimeInterval(-5400), tags: [], location: "上海"))
-            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "夜色街头", images: a3, date: Date().addingTimeInterval(-7200), tags: ["nearby"], location: "上海"))
+            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "旅行图集", images: a1, date: Date().addingTimeInterval(-3600), tags: ["travel"], location: "上海", coordinate: offset(origin, east: 18.0, north: -24.5)))
+            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "模板试拍", images: a2, date: Date().addingTimeInterval(-5400), tags: [], location: "上海", coordinate: offset(origin, east: -3.1, north: -1.4)))
+            out.append(FeedItem(author: zhao.nickname, avatarSymbol: zhao.avatarSymbol, text: "夜色街头", images: a3, date: Date().addingTimeInterval(-7200), tags: ["nearby"], location: "上海", coordinate: offset(origin, east: 1.2, north: 0.9)))
         }
         return out
     }
@@ -154,6 +189,18 @@ struct FeedsView: View {
         if text.localizedCaseInsensitiveContains("电影") || text.localizedCaseInsensitiveContains("movie") { tags.append("movie") }
         if text.localizedCaseInsensitiveContains("北京") || text.localizedCaseInsensitiveContains("周末") || text.localizedCaseInsensitiveContains("夜景") || text.localizedCaseInsensitiveContains("夜色") || text.localizedCaseInsensitiveContains("nearby") { tags.append("nearby") }
         return tags
+    }
+}
+
+private struct DistanceLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.font(.system(size: 9))
+            configuration.title.font(.system(size: 12, weight: .medium))
+        }
+        .foregroundColor(.white.opacity(0.6))
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

@@ -13,6 +13,8 @@ struct CameraView: UIViewControllerRepresentable {
     @Binding var takePicture: Bool
     @Binding var useFrontCamera: Bool
     @Binding var isFlashDisabled: Bool
+    // Capture frame in this view's coordinates; the saved photo is cropped to it
+    var cropRect: CGRect? = nil
 
     func makeUIViewController(context: Context) -> CameraViewController {
         let cameraViewController = CameraViewController()
@@ -23,6 +25,7 @@ struct CameraView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: CameraViewController, context: Context) {
         uiViewController.setCameraPosition(useFrontCamera ? .front : .back)
         uiViewController.isFlashDisabled = isFlashDisabled
+        uiViewController.cropRect = cropRect
         if self.takePicture {
             uiViewController.capturePhoto()
             DispatchQueue.main.async {

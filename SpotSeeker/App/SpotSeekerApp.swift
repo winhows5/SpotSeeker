@@ -37,6 +37,8 @@ struct RootView: View {
             }
         }
         .onAppear {
+            // Ask for location up front, over the splash, rather than on the camera page
+            LocationProvider.shared.requestPermission()
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 withAnimation(.easeOut(duration: 0.6)) {
                     showSplash = false

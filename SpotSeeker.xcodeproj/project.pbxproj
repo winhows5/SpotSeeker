@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA00000000000000000000B8 /* CreateSeriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B7 /* CreateSeriesView.swift */; };
+		AA00000000000000000000B6 /* SeriesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B5 /* SeriesStore.swift */; };
+		AA00000000000000000000B4 /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B3 /* AppRouter.swift */; };
+		AA00000000000000000000B2 /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B1 /* LocationProvider.swift */; };
 		2B3FD29C2EC9859D0031D35F /* SplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3FD29B2EC9859D0031D35F /* SplashView.swift */; };
 		2B3FD29E2EC98FA80031D35F /* ImageSeriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3FD29D2EC98FA80031D35F /* ImageSeriesView.swift */; };
 		2B3FD2A02EC98FB20031D35F /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3FD29F2EC98FB20031D35F /* ProfileView.swift */; };
@@ -44,6 +48,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AA00000000000000000000B7 /* CreateSeriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateSeriesView.swift; sourceTree = "<group>"; };
+		AA00000000000000000000B5 /* SeriesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesStore.swift; sourceTree = "<group>"; };
+		AA00000000000000000000B3 /* AppRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouter.swift; sourceTree = "<group>"; };
+		AA00000000000000000000B1 /* LocationProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
 		2B3FD29B2EC9859D0031D35F /* SplashView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SplashView.swift; sourceTree = "<group>"; };
 		2B3FD29D2EC98FA80031D35F /* ImageSeriesView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ImageSeriesView.swift; sourceTree = "<group>"; };
 		2B3FD29F2EC98FB20031D35F /* ProfileView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
@@ -132,6 +140,7 @@
 				2BD6B0472E19E95000220C1B /* SpotSeekerApp.swift */,
 				2B3FD29B2EC9859D0031D35F /* SplashView.swift */,
 				2B6E9C662F397DC50070DB7C /* LoginView.swift */,
+				AA00000000000000000000B3 /* AppRouter.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -143,6 +152,7 @@
 				2BD6B0712E19EC2C00220C1B /* CameraView.swift */,
 				2BD6B0752E19ECEE00220C1B /* CameraViewController.swift */,
 				2B4EE37D2F072A1D000F44FB /* StripView.swift */,
+				AA00000000000000000000B1 /* LocationProvider.swift */,
 			);
 			path = Camera;
 			sourceTree = "<group>";
@@ -151,6 +161,8 @@
 			isa = PBXGroup;
 			children = (
 				2B3FD29D2EC98FA80031D35F /* ImageSeriesView.swift */,
+				AA00000000000000000000B7 /* CreateSeriesView.swift */,
+				AA00000000000000000000B5 /* SeriesStore.swift */,
 			);
 			path = Album;
 			sourceTree = "<group>";
@@ -339,7 +351,11 @@
 				2B3FD2A02EC98FB20031D35F /* ProfileView.swift in Sources */,
 				2B6E9C6D2F3983650070DB7C /* PostsStore.swift in Sources */,
 				2B3FD29E2EC98FA80031D35F /* ImageSeriesView.swift in Sources */,
+				AA00000000000000000000B8 /* CreateSeriesView.swift in Sources */,
+				AA00000000000000000000B6 /* SeriesStore.swift in Sources */,
 				2B4EE37E2F072A1D000F44FB /* StripView.swift in Sources */,
+				AA00000000000000000000B4 /* AppRouter.swift in Sources */,
+				AA00000000000000000000B2 /* LocationProvider.swift in Sources */,
 				2B6E9C712F3988240070DB7C /* UsersStore.swift in Sources */,
 				2B6E9C6F2F3988170070DB7C /* FeedsView.swift in Sources */,
 			);
@@ -503,6 +519,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SpotSeeker;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to your camera to take photos.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "SpotSeeker tags each photo with where it was taken, so you can find the spot again.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "This app needs access to your photo library to save the photos you take.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to select overlay images.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -538,6 +555,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SpotSeeker;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to your camera to take photos.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "SpotSeeker tags each photo with where it was taken, so you can find the spot again.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "This app needs access to your photo library to save the photos you take.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to select overlay images.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

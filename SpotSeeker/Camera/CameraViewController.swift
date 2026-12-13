@@ -21,6 +21,10 @@ class CameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
     weak var delegate: CameraViewControllerDelegate?
     private var currentPosition: AVCaptureDevice.Position = .back
     var isFlashDisabled: Bool = true
+    // Capture frame in view coordinates; nil saves the full sensor image
+    var cropRect: CGRect?
+    // Frame and view size snapshotted at shutter press, used once the photo arrives
+    private var pendingCrop: (rect: CGRect, viewSize: CGSize)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -104,6 +108,7 @@ class CameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
 
     func capturePhoto() {
         guard let output = photoOutput else { return }
+        pendingCrop = cropRect.map { ($0, view.bounds.size) }
         let settings = AVCapturePhotoSettings()
         if !isFlashDisabled && output.supportedFlashModes.contains(.auto) {
             settings.flashMode = .auto
@@ -118,7 +123,41 @@ class CameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
             return
         }
         DispatchQueue.main.async {
-            self.delegate?.didCaptureImage(image)
+            let crop = self.pendingCrop
+            self.pendingCrop = nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = crop.map { Self.cropped(image, toViewRect: $0.rect, viewSize: $0.viewSize) } ?? image
+                DispatchQueue.main.async {
+                    self.delegate?.didCaptureImage(result)
+                }
+            }
+        }
+    }
+
+    // Maps a rect drawn over the preview back onto the full photo. The preview layer
+    // shows the same 4:3 image aspect-filled into the view, so the inverse of that
+    // scale-and-center transform gives the matching region of the photo.
+    static func cropped(_ image: UIImage, toViewRect rect: CGRect, viewSize: CGSize) -> UIImage {
+        let imageSize = image.size
+        guard viewSize.width > 0, viewSize.height > 0, imageSize.width > 0, imageSize.height > 0 else { return image }
+        let scale = max(viewSize.width / imageSize.width, viewSize.height / imageSize.height)
+        let offsetX = (viewSize.width - imageSize.width * scale) / 2
+        let offsetY = (viewSize.height - imageSize.height * scale) / 2
+        let cropRect = CGRect(
+            x: (rect.minX - offsetX) / scale,
+            y: (rect.minY - offsetY) / scale,
+            width: rect.width / scale,
+            height: rect.height / scale
+        )
+        .intersection(CGRect(origin: .zero, size: imageSize))
+        .integral
+        guard !cropRect.isEmpty else { return image }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: cropRect.size, format: format).image { _ in
+            image.draw(at: CGPoint(x: -cropRect.minX, y: -cropRect.minY))
         }
     }
 }

@@ -90,6 +90,9 @@ struct ProfileView: View {
             .scrollContentBackground(.hidden)
             .listStyle(.insetGrouped)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MainTabBar(current: .account)
+        }
         .onAppear {
             user = UsersStore.currentUser()
         }
