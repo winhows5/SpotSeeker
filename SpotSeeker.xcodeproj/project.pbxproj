@@ -63,7 +63,6 @@
 		2BD6B0542E19E95100220C1B /* SpotSeekerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotSeekerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2BD6B05E2E19E95100220C1B /* SpotSeekerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpotSeekerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2BD6B0712E19EC2C00220C1B /* CameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraView.swift; sourceTree = "<group>"; };
-		2BD6B0732E19EC8000220C1B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		2BD6B0752E19ECEE00220C1B /* CameraViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -121,7 +120,6 @@
 				AA00000000000000000000A6 /* Profile */,
 				AA00000000000000000000A7 /* Shared */,
 				2B4EE37F2F072C09000F44FB /* ImageSeries */,
-				2BD6B0732E19EC8000220C1B /* Info.plist */,
 				2BD6B04B2E19E95100220C1B /* Assets.xcassets */,
 				2BD6B04D2E19E95100220C1B /* Preview Content */,
 			);
@@ -505,6 +503,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SpotSeeker;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to your camera to take photos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "This app needs access to your photo library to save the photos you take.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to select overlay images.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -539,6 +538,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SpotSeeker;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to your camera to take photos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "This app needs access to your photo library to save the photos you take.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to your photo library to select overlay images.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

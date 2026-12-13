@@ -59,15 +59,17 @@ enum PostsStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
         var names: [String] = []
         for (idx, img) in images.enumerated() {
-            let name = "image_\(idx).jpg"
-            let url = dir.appendingPathComponent(name)
+            let encoded: (name: String, data: Data)?
             if let data = img.jpegData(compressionQuality: 0.9) {
-                try? data.write(to: url, options: .atomic)
-                names.append(name)
+                encoded = ("image_\(idx).jpg", data)
             } else if let data = img.pngData() {
-                try? data.write(to: url, options: .atomic)
-                names.append("image_\(idx).png")
+                encoded = ("image_\(idx).png", data)
+            } else {
+                encoded = nil
             }
+            guard let (name, data) = encoded,
+                  (try? data.write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { continue }
+            names.append(name)
         }
         let fmt = ISO8601DateFormatter()
         let entry = ManifestPost(id: id, text: text, dateISO8601: fmt.string(from: date), images: names, location: location)
@@ -87,7 +89,6 @@ enum PostsStore {
 
     static func deletePost(manifestId: String) {
         ensureDirs()
-        // Update manifest
         if let url = manifestURL(),
            let data = try? Data(contentsOf: url),
            let items = try? JSONDecoder().decode([ManifestPost].self, from: data) {
@@ -96,7 +97,6 @@ enum PostsStore {
                 try? newData.write(to: url, options: .atomic)
             }
         }
-        // Remove images directory
         if let dir = momentsDir()?.appendingPathComponent(manifestId, isDirectory: true),
            FileManager.default.fileExists(atPath: dir.path) {
             try? FileManager.default.removeItem(at: dir)

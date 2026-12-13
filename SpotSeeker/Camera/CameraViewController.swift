@@ -13,11 +13,13 @@ protocol CameraViewControllerDelegate: AnyObject {
 }
 
 class CameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
-    var captureSession: AVCaptureSession!
-    var photoOutput: AVCapturePhotoOutput!
-    var previewLayer: AVCaptureVideoPreviewLayer!
+    // Optional: there is no session on the simulator or when camera access is denied
+    private var captureSession: AVCaptureSession?
+    private var photoOutput: AVCapturePhotoOutput?
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private let sessionQueue = DispatchQueue(label: "SpotSeeker.camera.session")
     weak var delegate: CameraViewControllerDelegate?
-    var currentPosition: AVCaptureDevice.Position = .back
+    private var currentPosition: AVCaptureDevice.Position = .back
     var isFlashDisabled: Bool = true
 
     override func viewDidLoad() {
@@ -25,73 +27,98 @@ class CameraViewController: UIViewController, AVCapturePhotoCaptureDelegate {
         setupCamera(position: currentPosition)
     }
 
-    func setupCamera(position: AVCaptureDevice.Position = .back) {
-        captureSession = AVCaptureSession()
-        captureSession.sessionPreset = .photo
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+    }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        startRunning()
+    }
+
+    // Stop the camera while another page (feed, profile, album) is pushed on top
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard let session = captureSession else { return }
+        sessionQueue.async {
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    private func setupCamera(position: AVCaptureDevice.Position) {
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
-            print("Unable to access camera!")
+            print("[Camera] No camera available")
             return
         }
+        let session = AVCaptureSession()
+        session.sessionPreset = .photo
+        let output = AVCapturePhotoOutput()
 
         do {
             let input = try AVCaptureDeviceInput(device: device)
-            photoOutput = AVCapturePhotoOutput()
-
-            if captureSession.canAddInput(input) && captureSession.canAddOutput(photoOutput) {
-                captureSession.addInput(input)
-                captureSession.addOutput(photoOutput)
-                setupLivePreview()
-            }
+            guard session.canAddInput(input), session.canAddOutput(output) else { return }
+            session.addInput(input)
+            session.addOutput(output)
         } catch {
-            print("Error setting up camera input: \(error)")
+            print("[Camera] Failed to set up camera input: \(error)")
             return
+        }
+
+        captureSession = session
+        photoOutput = output
+
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        layer.connection?.videoOrientation = .portrait
+        layer.frame = view.bounds
+        view.layer.addSublayer(layer)
+        previewLayer = layer
+
+        startRunning()
+    }
+
+    private func startRunning() {
+        guard let session = captureSession else { return }
+        sessionQueue.async {
+            if !session.isRunning { session.startRunning() }
         }
     }
 
     func setCameraPosition(_ position: AVCaptureDevice.Position) {
         guard position != currentPosition else { return }
         currentPosition = position
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else { return }
+        // Before viewDidLoad there is no session yet; setupCamera will use currentPosition
+        guard let session = captureSession,
+              let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else { return }
         do {
             let newInput = try AVCaptureDeviceInput(device: device)
-            captureSession.beginConfiguration()
-            for input in captureSession.inputs { captureSession.removeInput(input) }
-            if captureSession.canAddInput(newInput) { captureSession.addInput(newInput) }
-            captureSession.commitConfiguration()
+            session.beginConfiguration()
+            for input in session.inputs { session.removeInput(input) }
+            if session.canAddInput(newInput) { session.addInput(newInput) }
+            session.commitConfiguration()
         } catch {
-            print("Failed to switch camera: \(error)")
+            print("[Camera] Failed to switch camera: \(error)")
         }
     }
 
-    func setupLivePreview() {
-        previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
-        previewLayer.videoGravity = .resizeAspectFill
-        previewLayer.connection?.videoOrientation = .portrait
-        view.layer.addSublayer(previewLayer)
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.captureSession.startRunning()
-            DispatchQueue.main.async {
-                self.previewLayer.frame = self.view.bounds
-            }
-        }
-    }
-
-    @objc func capturePhoto() {
+    func capturePhoto() {
+        guard let output = photoOutput else { return }
         let settings = AVCapturePhotoSettings()
-        if !isFlashDisabled && photoOutput.supportedFlashModes.contains(.auto) {
+        if !isFlashDisabled && output.supportedFlashModes.contains(.auto) {
             settings.flashMode = .auto
         } else {
             settings.flashMode = .off
         }
-        photoOutput.capturePhoto(with: settings, delegate: self)
+        output.capturePhoto(with: settings, delegate: self)
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         guard let imageData = photo.fileDataRepresentation(), let image = UIImage(data: imageData) else {
             return
         }
-        delegate?.didCaptureImage(image)
+        DispatchQueue.main.async {
+            self.delegate?.didCaptureImage(image)
+        }
     }
 }

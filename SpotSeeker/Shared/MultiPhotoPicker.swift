@@ -31,22 +31,23 @@ struct MultiPhotoPicker: UIViewControllerRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             picker.dismiss(animated: true)
             guard !results.isEmpty else { return }
-            var images: [UIImage] = []
+            // loadObject calls back on arbitrary background queues, so results are
+            // written on the main queue, into fixed slots to keep the picked order
+            var slots = [UIImage?](repeating: nil, count: results.count)
             let group = DispatchGroup()
-            for r in results {
-                let provider = r.itemProvider
-                if provider.canLoadObject(ofClass: UIImage.self) {
-                    group.enter()
-                    provider.loadObject(ofClass: UIImage.self) { object, _ in
-                        if let img = object as? UIImage {
-                            images.append(img)
-                        }
+            for (index, result) in results.enumerated() {
+                let provider = result.itemProvider
+                guard provider.canLoadObject(ofClass: UIImage.self) else { continue }
+                group.enter()
+                provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    DispatchQueue.main.async {
+                        slots[index] = object as? UIImage
                         group.leave()
                     }
                 }
             }
             group.notify(queue: .main) {
-                self.parent.selectedImages = images
+                self.parent.selectedImages = slots.compactMap { $0 }
             }
         }
     }

@@ -12,16 +12,15 @@ struct FeedItem: Identifiable {
     let location: String
 }
 
+// Loads its data in onAppear, not init: the camera page constructs this view as a
+// NavigationLink destination on every re-render (e.g. each carousel selection change),
+// so any disk I/O in init would run repeatedly while the user scrolls.
 struct FeedsView: View {
     @State private var items: [FeedItem] = []
     @State private var selectedTag: String?
     @State private var showSearch = false
     @State private var searchQuery: String = ""
     private let allTags = ["all","nearby","travel","college","movie"]
-
-    init() {
-        _items = State(initialValue: FeedsView.buildFeed())
-    }
 
     var body: some View {
         ZStack {
@@ -94,6 +93,10 @@ struct FeedsView: View {
         .sheet(isPresented: $showSearch) {
             SearchSheet(query: $searchQuery, onClose: { showSearch = false })
         }
+        .onAppear {
+            // Reload on every appearance so posts published or deleted elsewhere show up
+            items = FeedsView.buildFeed()
+        }
     }
 
     static func buildFeed() -> [FeedItem] {
@@ -122,19 +125,9 @@ struct FeedsView: View {
     }
 
     static func demoImages(limit: Int) -> [UIImage] {
-        var out: [UIImage] = []
-        let exts = ["jpg","jpeg","png","heic"]
-        for ext in exts {
-            if let urls = Bundle.main.urls(forResourcesWithExtension: ext, subdirectory: "ImageSeries/DemoSeries") {
-                for u in urls {
-                    if let d = try? Data(contentsOf: u), let img = UIImage(data: d) {
-                        out.append(img)
-                        if out.count >= limit { return out }
-                    }
-                }
-            }
-        }
-        return out
+        TemplateItem.loadAvailableTemplates()
+            .prefix(limit)
+            .compactMap { TemplateImageCache.full(named: $0.assetName) }
     }
 
     func filtered(_ base: [FeedItem]) -> [FeedItem] {

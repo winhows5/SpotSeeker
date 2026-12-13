@@ -10,17 +10,15 @@ struct Post: Identifiable {
     var manifestId: String?
 }
 
+// Posts are loaded once in onAppear rather than in init, because the profile page
+// constructs this view as a NavigationLink destination on each of its re-renders.
 struct MomentsView: View {
-    @State private var posts: [Post]
+    @State private var posts: [Post] = []
+    @State private var didLoad = false
     @State private var showComposer = false
     @State private var composeText = ""
     @State private var composeImages: [UIImage] = []
-    @State private var showImagePicker = false
     @State private var composeLocation: String = ""
-
-    init() {
-        _posts = State(initialValue: PostsStore.loadPosts())
-    }
 
     var body: some View {
         ZStack {
@@ -49,6 +47,7 @@ struct MomentsView: View {
                     }
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
                 ForEach(posts) { post in
                     NavigationLink(destination:
@@ -104,6 +103,11 @@ struct MomentsView: View {
             .listStyle(.plain)
         }
         .navigationTitle("动态")
+        .onAppear {
+            guard !didLoad else { return }
+            didLoad = true
+            posts = PostsStore.loadPosts()
+        }
         .sheet(isPresented: $showComposer) {
             ComposePostView(
                 text: $composeText,
@@ -128,14 +132,16 @@ struct MomentsView: View {
         }
     }
 
-    static func format(date: Date) -> String {
+    private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .none
-        return f.string(from: date)
-    }
+        return f
+    }()
 
-    
+    static func format(date: Date) -> String {
+        dateFormatter.string(from: date)
+    }
 }
 
 struct ComposePostView: View {

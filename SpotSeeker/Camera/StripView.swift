@@ -1,10 +1,8 @@
 import SwiftUI
 import UIKit
-import Foundation
 
 struct TemplateItem: Identifiable {
     let id: Int
-    let name: String
     let assetName: String
 }
 
@@ -17,7 +15,7 @@ extension TemplateItem {
             }
         }
         let names = Array(set).sorted()
-        return names.enumerated().map { TemplateItem(id: $0.offset, name: $0.element, assetName: $0.element) }
+        return names.enumerated().map { TemplateItem(id: $0.offset, assetName: $0.element) }
     }
 }
 
@@ -206,7 +204,6 @@ struct TemplateStrip: View {
                     }
                     .padding(.horizontal, endInset)
                 }
-                .coordinateSpace(name: "stripSpace")
                 .onPreferenceChange(CenterPrefKey.self) { newCenters in
                     centers = newCenters
                     let containerCenter = containerGeo.frame(in: .global).midX
@@ -239,13 +236,15 @@ struct TemplateStrip: View {
                         }
                     }
                 }
+                // Only react to selections made outside the strip; the strip's own
+                // onSelect echoes back here mid-scroll and must not trigger a scroll
                 .onChange(of: selectedId) { id in
-                    if let id = id {
-                        let targetId = "\(id)"
-                        lastSnappedKey = targetId
-                        withAnimation(.easeInOut) {
-                            proxy.scrollTo(targetId, anchor: .center)
-                        }
+                    guard let id = id else { return }
+                    let targetId = "\(id)"
+                    guard targetId != lastSnappedKey else { return }
+                    lastSnappedKey = targetId
+                    withAnimation(.easeInOut) {
+                        proxy.scrollTo(targetId, anchor: .center)
                     }
                 }
             }

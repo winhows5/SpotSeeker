@@ -1,8 +1,10 @@
 import SwiftUI
 
+// Constructed as a NavigationLink destination on every camera-page re-render, so the
+// stored user is read in onAppear rather than in a property initializer.
 struct ProfileView: View {
     @AppStorage("isLoggedIn") private var isLoggedIn = false
-    @State private var user: UserModel = UsersStore.currentUser()
+    @State private var user: UserModel = UsersStore.seedUsers()[0]
     @State private var badges: [String] = ["会员"]
 
     var body: some View {
@@ -87,6 +89,9 @@ struct ProfileView: View {
             }
             .scrollContentBackground(.hidden)
             .listStyle(.insetGrouped)
+        }
+        .onAppear {
+            user = UsersStore.currentUser()
         }
     }
 }

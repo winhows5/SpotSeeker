@@ -42,11 +42,14 @@ struct SplashView: View {
 struct SplashBackgroundView: View {
     var body: some View {
         ZStack {
-            // Prefer an asset named "IMG_8556" (add img/IMG_8556.jpeg to Assets.xcassets)
             if let img = UIImage(named: "IMG_8556") {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
+                    // scaledToFill reports a size larger than the screen; clamp and clip
+                    // it, otherwise the enclosing ZStack widens and the title drifts off-center
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                    .clipped()
                     // Dim the image to keep text readable
                     .overlay(
                         LinearGradient(
@@ -61,7 +64,6 @@ struct SplashBackgroundView: View {
                     .blur(radius: 2)
                     .ignoresSafeArea()
             } else {
-                // Fallback modern gradient background
                 LinearGradient(
                     colors: [
                         Color(red: 0.12, green: 0.12, blue: 0.16),
